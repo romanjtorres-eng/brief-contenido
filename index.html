@@ -238,14 +238,21 @@
           <button
             id="submitBtn"
             type="submit"
-            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.99] text-white font-semibold text-sm px-6 py-3.5 shadow-sm transition"
+            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-75 disabled:cursor-wait active:scale-[0.99] text-white font-semibold text-sm px-6 py-3.5 shadow-sm transition"
           >
+            <svg id="submitSpinner" class="hidden w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+            </svg>
             <span id="submitBtnText">Enviar respuestas</span>
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg id="submitSendIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="22" y1="2" x2="11" y2="13"></line>
               <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
             </svg>
           </button>
+          <p id="sendingHint" class="hidden mt-2 text-xs text-indigo-600 font-medium">
+            Enviando tus respuestas, aguardá un momento...
+          </p>
           <p class="mt-2.5 text-xs text-zinc-500">
             No hace falta escribir perfecto: con tus palabras nos alcanza para empezar.
           </p>
@@ -274,6 +281,9 @@
 
   <script>
     const DESTINATION_EMAIL = 'romanjtorres@gmail.com';
+    // Pegá acá tu clave gratuita de https://web3forms.com para envío en 1 segundo.
+    // Si lo dejás vacío, usa FormSubmit automáticamente.
+    const WEB3FORMS_ACCESS_KEY = '';
 
     const pillValues = { q5: '', q6: '', q7: '' };
 
@@ -285,6 +295,9 @@
     const successView = document.getElementById('successView');
     const submitBtn = document.getElementById('submitBtn');
     const submitBtnText = document.getElementById('submitBtnText');
+    const submitSpinner = document.getElementById('submitSpinner');
+    const submitSendIcon = document.getElementById('submitSendIcon');
+    const sendingHint = document.getElementById('sendingHint');
     const deliveryStatus = document.getElementById('deliveryStatus');
     const businessNameInput = document.getElementById('businessName');
     const businessNameError = document.getElementById('businessNameError');
@@ -383,29 +396,77 @@
       };
     }
 
+    async function fetchWithTimeout(url, options, timeoutMs = 12000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function sendToEmail(data) {
-      const payload = {
+      // 1. Web3Forms (si cargaste tu access key)
+      if (WEB3FORMS_ACCESS_KEY && WEB3FORMS_ACCESS_KEY.trim()) {
+        const wfPayload = {
+          access_key: WEB3FORMS_ACCESS_KEY.trim(),
+          subject: `Nuevo brief de contenido: ${data.negocio}`,
+          from_name: data.negocio,
+          Negocio: data.negocio,
+          Contacto: data.contacto
+        };
+        data.items.forEach(item => {
+          wfPayload[item.label] = item.value;
+        });
+        try {
+          const res = await fetchWithTimeout('https://api.web3forms.com/submit', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(wfPayload)
+          });
+          const json = await res.json().catch(() => ({}));
+          return res.ok && json.success ? { status: 'sent' } : { status: 'error' };
+        } catch (e) {
+          return { status: 'error' };
+        }
+      }
+
+      // 2. Fallback automático: FormSubmit
+      const fsPayload = {
         _subject: `Nuevo brief de contenido: ${data.negocio}`,
         _template: 'table',
+        _captcha: 'false',
         Negocio: data.negocio,
         Contacto: data.contacto
       };
       data.items.forEach(item => {
-        payload[item.label] = item.value;
+        fsPayload[item.label] = item.value;
       });
       try {
-        const res = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(DESTINATION_EMAIL), {
+        const res = await fetchWithTimeout('https://formsubmit.co/ajax/' + encodeURIComponent(DESTINATION_EMAIL), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Accept': 'application/json'
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(fsPayload)
         });
         return res.ok ? { status: 'sent' } : { status: 'error' };
       } catch (e) {
         return { status: 'error' };
       }
+    }
+
+    function setLoading(isLoading) {
+      submitBtn.disabled = isLoading;
+      submitBtnText.textContent = isLoading ? 'Enviando respuestas...' : 'Enviar respuestas';
+      submitSpinner.classList.toggle('hidden', !isLoading);
+      submitSendIcon.classList.toggle('hidden', isLoading);
+      sendingHint.classList.toggle('hidden', !isLoading);
     }
 
     briefForm.addEventListener('submit', async (e) => {
@@ -419,14 +480,9 @@
       }
 
       const data = collectData();
-
-      submitBtn.disabled = true;
-      submitBtnText.textContent = 'Enviando...';
-
+      setLoading(true);
       const emailResult = await sendToEmail(data);
-
-      submitBtn.disabled = false;
-      submitBtnText.textContent = 'Enviar respuestas';
+      setLoading(false);
 
       if (emailResult.status === 'sent') {
         deliveryStatus.textContent = 'Tus respuestas fueron enviadas correctamente.';
