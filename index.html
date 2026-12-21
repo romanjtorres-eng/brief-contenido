@@ -281,9 +281,7 @@
 
   <script>
     const DESTINATION_EMAIL = 'romanjtorres@gmail.com';
-    // Pegá acá tu clave gratuita de https://web3forms.com para envío en 1 segundo.
-    // Si lo dejás vacío, usa FormSubmit automáticamente.
-    const WEB3FORMS_ACCESS_KEY = '';
+    const WEB3FORMS_ACCESS_KEY = '0f3be474-7635-4fb9-9f28-0a608a0c8026';
 
     const pillValues = { q5: '', q6: '', q7: '' };
 
@@ -407,7 +405,7 @@
     }
 
     async function sendToEmail(data) {
-      // 1. Web3Forms (si cargaste tu access key)
+      // 1. Web3Forms
       if (WEB3FORMS_ACCESS_KEY && WEB3FORMS_ACCESS_KEY.trim()) {
         const wfPayload = {
           access_key: WEB3FORMS_ACCESS_KEY.trim(),
